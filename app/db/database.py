@@ -47,6 +47,26 @@ CREATE TABLE IF NOT EXISTS lessons (
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (chat_id, day)                     -- one lesson per learner per day
 );
+
+-- What the learner is in the middle of right now (one row per learner).
+CREATE TABLE IF NOT EXISTS sessions (
+    chat_id         INTEGER PRIMARY KEY REFERENCES progress(chat_id),
+    active_problem  INTEGER,                  -- 1..3 from today's lesson, NULL = none yet
+    hints_used      INTEGER NOT NULL DEFAULT 0,
+    quiz_question   TEXT,                     -- set while a quiz waits for an answer
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Recent chat, so the tutor remembers what was just said.
+CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id     INTEGER NOT NULL REFERENCES progress(chat_id),
+    role        TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content     TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_chat ON messages(chat_id, id);
 """
 
 

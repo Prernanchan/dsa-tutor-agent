@@ -4,6 +4,7 @@ Keeping them here means the Telegram bot, FastAPI and Airflow all behave
 the same way instead of each having its own copy of the logic.
 """
 
+import re
 import sqlite3
 
 from app.db import repo
@@ -25,11 +26,41 @@ def todays_lesson(conn: sqlite3.Connection, chat_id: int, regenerate: bool = Fal
             return day_row, saved
 
     weak = [r["topic"] for r in repo.weak_topics(conn, chat_id)]
-    text = generate_lesson(
+    text = to_plain(generate_lesson(
         day_row["day"], day_row["topic"], day_row["focus"], day_row["difficulty"], weak
-    )
+    ))
     repo.save_lesson(conn, chat_id, day_row["day"], text)
     return day_row, text
+
+
+def tutor_reply(conn: sqlite3.Connection, chat_id: int, text: str) -> str:
+    """Run one message through the tutor agent and remember both sides."""
+    from app.agent.graph import tutor  # imported here so lessons work without LangGraph loaded
+
+    history = repo.recent_messages(conn, chat_id)
+    result = tutor.invoke({"conn": conn, "chat_id": chat_id, "text": text, "history": history})
+    reply = to_plain(result["reply"])
+    repo.add_message(conn, chat_id, "user", text)
+    repo.add_message(conn, chat_id, "assistant", reply)
+    return reply
+
+
+_FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)
+
+
+def to_plain(text: str) -> str:
+    """Strip the Markdown models add anyway, since Telegram shows it as raw symbols.
+
+    Code fences become 4-space indented blocks; **bold**, `code` and
+    # headings lose their markers.
+    """
+    text = _FENCE.sub(lambda m: "\n".join("    " + line for line in m.group(1).rstrip("\n").splitlines()) + "\n", text)
+    text = text.replace("```", "")
+    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), text)
+    text = re.sub(r"`([^`\n]+)`", r"\1", text)
+    text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^(\s*)\* ", r"\1- ", text, flags=re.MULTILINE)
+    return re.sub(r"[ \t]+$", "", text, flags=re.MULTILINE).strip()
 
 
 def split_message(text: str, limit: int = 4000) -> list[str]:

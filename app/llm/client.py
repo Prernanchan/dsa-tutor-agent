@@ -13,12 +13,22 @@ def get_client() -> Groq:
     return Groq(api_key=require("GROQ_API_KEY"))
 
 
-def chat(system: str, user: str, max_tokens: int = 4000, temperature: float = 0.4) -> str:
-    """Send one system + user message and return the model's text reply."""
+def chat(
+    system: str,
+    user: str,
+    max_tokens: int = 4000,
+    temperature: float = 0.4,
+    history: list[dict] | None = None,
+) -> str:
+    """Send a system message, optional earlier turns, and the user's message.
+
+    history: earlier turns as [{"role": "user"|"assistant", "content": ...}].
+    """
     response = get_client().chat.completions.create(
         model=GROQ_MODEL,
         messages=[
             {"role": "system", "content": system},
+            *(history or []),
             {"role": "user", "content": user},
         ],
         max_tokens=max_tokens,

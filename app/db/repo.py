@@ -87,6 +87,79 @@ def save_lesson(conn: sqlite3.Connection, chat_id: int, day: int, content: str) 
     conn.commit()
 
 
+def get_session(conn: sqlite3.Connection, chat_id: int) -> sqlite3.Row:
+    """The learner's working state (active problem, hints used, open quiz)."""
+    conn.execute(
+        "INSERT INTO sessions (chat_id) VALUES (?) ON CONFLICT(chat_id) DO NOTHING", (chat_id,)
+    )
+    conn.commit()
+    return conn.execute("SELECT * FROM sessions WHERE chat_id = ?", (chat_id,)).fetchone()
+
+
+def set_active_problem(conn: sqlite3.Connection, chat_id: int, problem: int) -> None:
+    """Start working on problem N of today's lesson (hint count starts again)."""
+    get_session(conn, chat_id)
+    conn.execute(
+        """
+        UPDATE sessions SET active_problem = ?, hints_used = 0, updated_at = datetime('now')
+        WHERE chat_id = ?
+        """,
+        (problem, chat_id),
+    )
+    conn.commit()
+
+
+def add_hint(conn: sqlite3.Connection, chat_id: int) -> int:
+    """Count one more hint on the active problem. Returns the new count."""
+    get_session(conn, chat_id)
+    conn.execute(
+        "UPDATE sessions SET hints_used = hints_used + 1, updated_at = datetime('now') WHERE chat_id = ?",
+        (chat_id,),
+    )
+    conn.commit()
+    return get_session(conn, chat_id)["hints_used"]
+
+
+def finish_problem(conn: sqlite3.Connection, chat_id: int) -> None:
+    """After a review: clear the active problem and its hint count."""
+    get_session(conn, chat_id)
+    conn.execute(
+        """
+        UPDATE sessions SET active_problem = NULL, hints_used = 0, updated_at = datetime('now')
+        WHERE chat_id = ?
+        """,
+        (chat_id,),
+    )
+    conn.commit()
+
+
+def set_quiz(conn: sqlite3.Connection, chat_id: int, question: str | None) -> None:
+    """Store the open quiz question, or clear it with None."""
+    get_session(conn, chat_id)
+    conn.execute(
+        "UPDATE sessions SET quiz_question = ?, updated_at = datetime('now') WHERE chat_id = ?",
+        (question, chat_id),
+    )
+    conn.commit()
+
+
+def add_message(conn: sqlite3.Connection, chat_id: int, role: str, content: str) -> None:
+    """Save one chat turn. role: 'user' or 'assistant'."""
+    conn.execute(
+        "INSERT INTO messages (chat_id, role, content) VALUES (?, ?, ?)", (chat_id, role, content)
+    )
+    conn.commit()
+
+
+def recent_messages(conn: sqlite3.Connection, chat_id: int, limit: int = 6) -> list[dict]:
+    """The last few chat turns, oldest first, ready to send to the LLM."""
+    rows = conn.execute(
+        "SELECT role, content FROM messages WHERE chat_id = ? ORDER BY id DESC LIMIT ?",
+        (chat_id, limit),
+    ).fetchall()
+    return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
+
+
 def weak_topics(conn: sqlite3.Connection, chat_id: int, limit: int = 3) -> list[sqlite3.Row]:
     """Topics you struggle with, worst first.
 
