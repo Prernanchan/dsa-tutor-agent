@@ -5,6 +5,8 @@ When we move to PostgreSQL later, only this file and the SQL dialect change.
 """
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from app.config import DATABASE_URL
@@ -87,6 +89,21 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")  # SQLite has them off by default
     return conn
+
+
+@contextmanager
+def session(path: Path | None = None) -> Iterator[sqlite3.Connection]:
+    """Open, commit and always close a connection: `with session() as conn:`.
+
+    (sqlite3's own `with connect()` commits but never closes, which leaks
+    connections in a long-running bot.)
+    """
+    conn = connect(path)
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def init_db(conn: sqlite3.Connection) -> None:

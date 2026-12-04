@@ -8,6 +8,7 @@ import re
 import sqlite3
 
 from app.db import repo
+from app.db.curriculum import TOTAL_DAYS
 from app.llm.lesson import generate_lesson
 
 
@@ -43,6 +44,72 @@ def tutor_reply(conn: sqlite3.Connection, chat_id: int, text: str) -> str:
     repo.add_message(conn, chat_id, "user", text)
     repo.add_message(conn, chat_id, "assistant", reply)
     return reply
+
+
+def start_quiz(conn: sqlite3.Connection, chat_id: int) -> str:
+    """Ask one quiz question on today's topic; the next message is graded."""
+    from app.agent.prompts import QUIZ_ASK
+    from app.llm.client import chat
+
+    day_row = repo.get_today(conn, chat_id)
+    question = to_plain(chat(
+        QUIZ_ASK.format(topic=day_row["topic"], focus=day_row["focus"], difficulty=day_row["difficulty"]),
+        "Ask me a quiz question.",
+        max_tokens=300,
+        temperature=0.8,  # a little variety, so repeat quizzes differ
+    ))
+    repo.set_quiz(conn, chat_id, question)
+    return question
+
+
+def finish_day(conn: sqlite3.Connection, chat_id: int) -> tuple[bool, sqlite3.Row]:
+    """Move to the next day. Returns (already_finished_plan, new day's row)."""
+    before = repo.get_today(conn, chat_id)["day"]
+    repo.advance_day(conn, chat_id)
+    repo.finish_problem(conn, chat_id)
+    repo.set_quiz(conn, chat_id, None)
+    return before == TOTAL_DAYS, repo.get_today(conn, chat_id)
+
+
+def progress_text(conn: sqlite3.Connection, chat_id: int) -> str:
+    """The /progress message: where you are and how you're doing."""
+    day = repo.get_today(conn, chat_id)
+    s = repo.stats(conn, chat_id)
+    done = day["day"] - 1
+    filled = round(10 * done / TOTAL_DAYS)
+    bar = "▓" * filled + "░" * (10 - filled)
+    lines = [
+        "📈 Your progress",
+        f"Day {day['day']}/{TOTAL_DAYS}  {bar}  {done} days done",
+        f"Today: {day['topic']}",
+        "",
+    ]
+    if s["attempts"]:
+        rate = round(100 * s["solved"] / s["attempts"])
+        lines += [
+            f"Attempts: {s['attempts']} ({s['solved']} solved, {s['partial']} partial, {s['failed']} not yet)",
+            f"Solve rate: {rate}%",
+            f"Hints used: {s['hints']}",
+            f"Topics practised: {s['topics']}",
+        ]
+    else:
+        lines.append("No attempts yet. Paste a solution or try /quiz to get started.")
+    return "\n".join(lines)
+
+
+def weak_text(conn: sqlite3.Connection, chat_id: int) -> str:
+    """The /weak message: topics to revisit, worst first."""
+    weak = repo.weak_topics(conn, chat_id)
+    if not weak:
+        return "No weak topics right now. 💪 Keep solving and I'll flag anything you struggle with."
+    lines = ["🎯 Topics to revisit:"]
+    for row in weak:
+        lines.append(
+            f"- {row['topic']}: {round(100 * row['solve_rate'])}% solved, "
+            f"{row['avg_hints']:.1f} hints on average ({row['attempts']} attempts)"
+        )
+    lines.append("\nI mention these in your lessons, so they come up again.")
+    return "\n".join(lines)
 
 
 _FENCE = re.compile(r"```[^\n]*\n(.*?)```", re.DOTALL)

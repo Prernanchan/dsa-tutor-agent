@@ -160,6 +160,25 @@ def recent_messages(conn: sqlite3.Connection, chat_id: int, limit: int = 6) -> l
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
 
+def stats(conn: sqlite3.Connection, chat_id: int) -> sqlite3.Row:
+    """Totals for /progress: attempts by status, hints, and topics practised."""
+    return conn.execute(
+        """
+        SELECT
+            COUNT(*)                                          AS attempts,
+            COALESCE(SUM(a.status = 'solved'), 0)             AS solved,
+            COALESCE(SUM(a.status = 'partial'), 0)            AS partial,
+            COALESCE(SUM(a.status = 'failed'), 0)             AS failed,
+            COALESCE(SUM(a.hints_used), 0)                    AS hints,
+            COUNT(DISTINCT c.topic)                           AS topics
+        FROM attempts a
+        JOIN curriculum c ON c.day = a.day
+        WHERE a.chat_id = ?
+        """,
+        (chat_id,),
+    ).fetchone()
+
+
 def weak_topics(conn: sqlite3.Connection, chat_id: int, limit: int = 3) -> list[sqlite3.Row]:
     """Topics you struggle with, worst first.
 
