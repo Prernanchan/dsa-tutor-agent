@@ -4,6 +4,7 @@ Run from the project root:  python -m app.bot.main
 Stop with Ctrl+C.
 """
 
+import asyncio
 import logging
 
 from telegram import Update
@@ -19,6 +20,7 @@ from app.config import require
 from app.db import repo
 from app.db.curriculum import TOTAL_DAYS, seed_curriculum
 from app.db.database import connect, init_db
+from app.services import split_message, todays_lesson
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -35,7 +37,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         learner = repo.get_or_create_learner(conn, update.effective_chat.id, name)
     await update.message.reply_text(
         f"Hi {name}! I'm your DSA tutor. You're on day {learner['current_day']} "
-        f"of {TOTAL_DAYS}. Send /today to see today's topic."
+        f"of {TOTAL_DAYS}. Send /today for today's topic, or /lesson for the full lesson."
     )
 
 
@@ -49,6 +51,30 @@ async def today(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"Day {row['day']}/{TOTAL_DAYS}: {row['topic']} ({row['difficulty']})\n"
         f"Focus: {row['focus']}"
     )
+
+
+def _load_lesson(chat_id: int, name: str) -> tuple:
+    """Blocking work (DB + LLM call), run in a thread so the bot stays responsive."""
+    with connect() as conn:
+        repo.get_or_create_learner(conn, chat_id, name)
+        return todays_lesson(conn, chat_id)
+
+
+async def lesson(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handles /lesson: sends today's lesson (generated once, then reused)."""
+    await update.message.reply_text("Preparing today's lesson...")
+    try:
+        day_row, text = await asyncio.to_thread(
+            _load_lesson, update.effective_chat.id, update.effective_user.first_name
+        )
+    except Exception:
+        log.exception("lesson generation failed")
+        await update.message.reply_text("Sorry, I couldn't make the lesson. Try /lesson again in a minute.")
+        return
+
+    header = f"Day {day_row['day']}/{TOTAL_DAYS}: {day_row['topic']}\n\n"
+    for part in split_message(header + text):
+        await update.message.reply_text(part)
 
 
 async def echo(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -71,6 +97,7 @@ def main() -> None:
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("today", today))
+    app.add_handler(CommandHandler("lesson", lesson))
     # TEXT & ~COMMAND = plain text, but not things starting with "/".
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, echo))
 

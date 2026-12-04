@@ -38,6 +38,15 @@ CREATE TABLE IF NOT EXISTS attempts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_attempts_chat ON attempts(chat_id);
+
+CREATE TABLE IF NOT EXISTS lessons (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id     INTEGER NOT NULL REFERENCES progress(chat_id),
+    day         INTEGER NOT NULL REFERENCES curriculum(day),
+    content     TEXT NOT NULL,                -- the generated lesson
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE (chat_id, day)                     -- one lesson per learner per day
+);
 """
 
 

@@ -66,6 +66,27 @@ def record_attempt(
     return cur.lastrowid
 
 
+def get_lesson(conn: sqlite3.Connection, chat_id: int, day: int) -> str | None:
+    """The saved lesson for this day, or None if not generated yet."""
+    row = conn.execute(
+        "SELECT content FROM lessons WHERE chat_id = ? AND day = ?", (chat_id, day)
+    ).fetchone()
+    return row["content"] if row else None
+
+
+def save_lesson(conn: sqlite3.Connection, chat_id: int, day: int, content: str) -> None:
+    """Store (or replace) the lesson for this day."""
+    conn.execute(
+        """
+        INSERT INTO lessons (chat_id, day, content) VALUES (?, ?, ?)
+        ON CONFLICT(chat_id, day) DO UPDATE SET
+            content = excluded.content, created_at = datetime('now')
+        """,
+        (chat_id, day, content),
+    )
+    conn.commit()
+
+
 def weak_topics(conn: sqlite3.Connection, chat_id: int, limit: int = 3) -> list[sqlite3.Row]:
     """Topics you struggle with, worst first.
 
