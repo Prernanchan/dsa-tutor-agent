@@ -17,13 +17,9 @@ CODE = """def num_islands(grid):
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = connect(tmp_path / "test.db")
-    init_db(c)
-    seed_curriculum(c)
-    repo.get_or_create_learner(c, 42, "Prerna")
-    yield c
-    c.close()
+def conn(fresh_conn):
+    repo.get_or_create_learner(fresh_conn, 42, "Prerna")
+    return fresh_conn
 
 
 @pytest.fixture
@@ -104,7 +100,7 @@ def test_review_without_verdict_records_nothing(conn, llm):
     with_lesson(conn)
     llm.reply = "Some feedback but no verdict line."
     assert services.tutor_reply(conn, 42, CODE) == "Some feedback but no verdict line."
-    assert conn.execute("SELECT COUNT(*) FROM attempts").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) AS n FROM attempts").fetchone()["n"] == 0
 
 
 def test_quiz_answer_is_graded_and_recorded(conn, llm):

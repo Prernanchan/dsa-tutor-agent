@@ -7,19 +7,21 @@ LLM call. Every node returns the reply text; review and quiz also record
 an attempt, which feeds the weak-topic scores.
 """
 
-import sqlite3
 from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app import quota
 from app.agent import prompts
 from app.agent.router import problem_number, route
 from app.db import repo
+from app.db.database import Conn
+from app.db.repo import Row
 from app.llm.client import chat
 
 
 class TutorState(TypedDict, total=False):
-    conn: Any            # sqlite3.Connection (no checkpointer, so any object is fine)
+    conn: Any            # app.db.database.Conn (no checkpointer, so any object is fine)
     chat_id: int
     text: str            # the learner's message
     history: list[dict]  # recent turns, oldest first
@@ -44,12 +46,18 @@ def parse_label(text: str, key: str, allowed: set[str]) -> tuple[str | None, str
     return None, text.strip()
 
 
-def _today(conn: sqlite3.Connection, chat_id: int) -> tuple[sqlite3.Row, str | None]:
+def _ask(state: TutorState, *args, **kwargs) -> str:
+    """Every AI call goes through here, so it counts toward the daily limits."""
+    quota.charge(state["conn"], state["chat_id"])
+    return chat(*args, **kwargs)
+
+
+def _today(conn: Conn, chat_id: int) -> tuple[Row, str | None]:
     day_row = repo.get_today(conn, chat_id)
     return day_row, repo.get_lesson(conn, chat_id, day_row["day"])
 
 
-def _pick_problem(conn: sqlite3.Connection, chat_id: int, text: str) -> int:
+def _pick_problem(conn: Conn, chat_id: int, text: str) -> int:
     """The problem named in the message, else the active one, else problem 1."""
     session = repo.get_session(conn, chat_id)
     named = problem_number(text)
@@ -69,7 +77,8 @@ def hint_node(state: TutorState) -> TutorState:
         return {"reply": NO_LESSON}
     problem = _pick_problem(conn, chat_id, state["text"])
     level = repo.add_hint(conn, chat_id)
-    text = chat(
+    text = _ask(
+        state,
         prompts.HINT.format(level=level, lesson=lesson, problem=problem),
         state["text"],
         max_tokens=800,
@@ -84,7 +93,8 @@ def review_node(state: TutorState) -> TutorState:
     day_row, lesson = _today(conn, chat_id)
     if not lesson:
         # Still review it, but there's no problem to record an attempt against.
-        text = chat(
+        text = _ask(
+            state,
             prompts.REVIEW.format(problem="(unknown)", lesson="No lesson yet; review the code on its own."),
             state["text"],
             max_tokens=1500,
@@ -94,7 +104,8 @@ def review_node(state: TutorState) -> TutorState:
 
     problem = _pick_problem(conn, chat_id, state["text"])
     hints = repo.get_session(conn, chat_id)["hints_used"]
-    text = chat(
+    text = _ask(
+        state,
         prompts.REVIEW.format(problem=problem, lesson=lesson),
         state["text"],
         max_tokens=1500,
@@ -112,7 +123,7 @@ def quiz_node(state: TutorState) -> TutorState:
     conn, chat_id = state["conn"], state["chat_id"]
     day_row = repo.get_today(conn, chat_id)
     question = repo.get_session(conn, chat_id)["quiz_question"]
-    text = chat(prompts.QUIZ_GRADE.format(question=question), state["text"], max_tokens=800, temperature=0.2)
+    text = _ask(state, prompts.QUIZ_GRADE.format(question=question), state["text"], max_tokens=800, temperature=0.2)
     result, body = parse_label(text, "RESULT", set(QUIZ_STATUS))
     repo.set_quiz(conn, chat_id, None)
     if result is None:
@@ -123,7 +134,8 @@ def quiz_node(state: TutorState) -> TutorState:
 
 def answer_node(state: TutorState) -> TutorState:
     day_row = repo.get_today(state["conn"], state["chat_id"])
-    text = chat(
+    text = _ask(
+        state,
         prompts.ANSWER.format(day=day_row["day"], topic=day_row["topic"], focus=day_row["focus"]),
         state["text"],
         max_tokens=1500,

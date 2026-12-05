@@ -8,13 +8,8 @@ from app.db.database import connect, init_db
 
 
 @pytest.fixture
-def conn(tmp_path):
-    """A fresh database in a temp folder for each test (never touches data/)."""
-    c = connect(tmp_path / "test.db")
-    init_db(c)
-    seed_curriculum(c)
-    yield c
-    c.close()
+def conn(fresh_conn):
+    return fresh_conn
 
 
 def test_curriculum_has_28_days_starting_with_graphs(conn):
@@ -25,7 +20,7 @@ def test_curriculum_has_28_days_starting_with_graphs(conn):
 
 def test_seeding_twice_does_not_duplicate(conn):
     seed_curriculum(conn)
-    assert conn.execute("SELECT COUNT(*) FROM curriculum").fetchone()[0] == 28
+    assert conn.execute("SELECT COUNT(*) AS n FROM curriculum").fetchone()["n"] == 28
 
 
 def test_new_learner_starts_on_day_1(conn):

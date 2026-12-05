@@ -10,13 +10,9 @@ from app.llm import client
 
 
 @pytest.fixture
-def conn(tmp_path):
-    c = connect(tmp_path / "test.db")
-    init_db(c)
-    seed_curriculum(c)
-    repo.get_or_create_learner(c, 42, "Prerna")
-    yield c
-    c.close()
+def conn(fresh_conn):
+    repo.get_or_create_learner(fresh_conn, 42, "Prerna")
+    return fresh_conn
 
 
 def test_session_helper_closes_the_connection(tmp_path):

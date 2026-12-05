@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Link not found · DSA Tutor{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="prompt">$ open dashboard → 404</p>
+  <h1>This dashboard link doesn't work</h1>
+  <p class="lead">It may be mistyped, or replaced by a newer link. Send <code>/dashboard</code> to
+    <a href="https://t.me/{{ bot }}">@{{ bot }}</a> to get your current one.</p>
+  <div class="actions"><a class="button" href="/">About the tutor</a></div>
+</section>
+{% endblock %}

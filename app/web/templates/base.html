@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DSA Tutor{% endblock %}</title>
+  <meta name="description" content="A free DSA tutor on Telegram: a lesson every day, hints that don't spoil, code reviews, quizzes and a progress dashboard.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧑‍🏫</text></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="wrap footer">
+    Built by <a href="https://github.com/Prernanchan">Prerna Pandey</a> ·
+    <a href="https://github.com/Prernanchan/dsa-tutor-agent">code on GitHub</a>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

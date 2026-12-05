@@ -1,7 +1,8 @@
 """The Telegram bot: commands plus the tutor agent for every other message.
 
-Run from the project root:  python -m app.bot.main
-Stop with Ctrl+C.
+build_application() is shared: the web server (app/web/server.py) runs it
+with a webhook when hosted, or with polling locally. To run only the bot,
+without the dashboard:  python -m app.bot.main   (Ctrl+C to stop)
 """
 
 import asyncio
@@ -18,11 +19,14 @@ from telegram.ext import (
     filters,
 )
 
-from app import services
+from telegram.error import Forbidden
+
+from app import config, services
 from app.config import require
 from app.db import repo
 from app.db.curriculum import TOTAL_DAYS, seed_curriculum
 from app.db.database import init_db, session
+from app.quota import QuotaExceeded
 
 logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s", level=logging.INFO
@@ -40,6 +44,10 @@ COMMANDS = [
     ("done", "Finish today and move to the next day"),
     ("progress", "Your progress so far"),
     ("weak", "Topics to revisit"),
+    ("dashboard", "Your private progress dashboard"),
+    ("settime", "Nightly lesson time: /settime 21:00"),
+    ("privacy", "What I store about you"),
+    ("reset", "Delete your data and start over"),
     ("help", "How to use the tutor"),
 ]
 
@@ -52,8 +60,10 @@ HELP = f"""How it works
 5. Ask me anything about DSA in plain words.
 6. /done when you're finished, to move on to tomorrow's topic.
 
-/progress shows how you're doing, /weak the topics to revisit.
-The plan has {TOTAL_DAYS} days: graphs first, then core DSA."""
+/progress shows how you're doing, /weak the topics to revisit, and /dashboard opens your private progress page.
+/settime 21:00 sends you the lesson every night. /privacy explains what I store.
+
+The plan has {TOTAL_DAYS} days: graphs first, then core DSA. Each person gets {config.DAILY_AI_LIMIT_PER_USER} tutor replies a day."""
 
 
 # ---- plumbing: run DB/LLM work off the event loop, reply in parts ----
@@ -72,7 +82,14 @@ async def run(update: Update, fn: Callable, *args, typing: bool = True, failure:
         return await asyncio.to_thread(
             _blocking, update.effective_chat.id, update.effective_user.first_name, fn, args
         )
-    except Exception:
+    except QuotaExceeded as limit:
+        await update.message.reply_text(str(limit))
+        return None
+    except Exception as error:
+        if type(error).__name__ in ("RateLimitError", "APITimeoutError", "APIConnectionError", "InternalServerError"):
+            log.warning("Groq unavailable: %s", error)
+            await update.message.reply_text("The AI is busy right now. 🙏 Please try again in a minute.")
+            return None
         log.exception("%s failed", getattr(fn, "__name__", fn))
         await update.message.reply_text(failure or "Sorry, something went wrong on my side. Please try again in a minute.")
         return None
@@ -168,6 +185,58 @@ async def weak(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await send(update, text)
 
 
+async def dashboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    url = await run(update, services.dashboard_url, typing=False)
+    if url:
+        await send(update, f"📊 Your private dashboard:\n{url}\n\nAnyone with this link can see your progress, "
+                           "so keep it to yourself. /newlink makes a fresh one.")
+
+
+async def newlink(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    url = await run(update, services.dashboard_url, True, typing=False)
+    if url:
+        await send(update, f"🔑 New dashboard link (the old one no longer works):\n{url}")
+
+
+async def settime(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    def apply(conn, chat_id, args):
+        try:
+            return services.set_lesson_time(conn, chat_id, args)
+        except ValueError as problem:
+            return str(problem)
+
+    reply = await run(update, apply, list(context.args), typing=False)
+    if reply:
+        await send(update, reply)
+
+
+async def privacy(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await send(update, services.PRIVACY)
+
+
+async def reset(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if [a.lower() for a in context.args] != ["yes"]:
+        await update.message.reply_text(
+            "⚠️ This deletes your progress, attempts, lessons and chat history for good.\n"
+            "If you're sure, send: /reset yes"
+        )
+        return
+
+    # Not via run(): it would create the learner again just before deleting.
+    try:
+        await asyncio.to_thread(_wipe, update.effective_chat.id)
+    except Exception:
+        log.exception("reset failed")
+        await update.message.reply_text("Sorry, I couldn't reset just now. Please try again.")
+        return
+    await update.message.reply_text("🧹 Done. Everything about you is deleted. Send /start to begin again.")
+
+
+def _wipe(chat_id: int) -> None:
+    with session() as conn:
+        repo.delete_learner(conn, chat_id)
+
+
 async def talk(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Every normal text message: hints, code review, quiz answers, questions."""
     reply = await run(update, services.tutor_reply, update.message.text)
@@ -175,28 +244,103 @@ async def talk(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await send(update, reply)
 
 
-async def post_init(app: Application) -> None:
-    """Show the commands in Telegram's menu button."""
-    await app.bot.set_my_commands([BotCommand(name, desc) for name, desc in COMMANDS])
+# ---- nightly lessons (phase 7) ----
+
+async def nightly_loop(app: Application) -> None:
+    """Once a minute: send the nightly lesson to everyone whose time has come.
+
+    Runs inside the bot process (no Airflow). Due-ness is stored in the
+    database, so a restart or a sleeping server never sends a lesson twice,
+    and a missed minute is caught up later the same evening.
+    """
+    while True:
+        try:
+            due = await asyncio.to_thread(_due_now)
+            for chat_id in due:
+                await _send_nightly(app, chat_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("nightly loop failed; retrying next minute")
+        await asyncio.sleep(60)
 
 
-def main() -> None:
-    # Make sure tables and the 28-day plan exist before the first message.
+def _due_now() -> list[int]:
+    with session() as conn:
+        return services.due_for_nightly(conn)
+
+
+def _nightly_text(chat_id: int) -> str | None:
+    with session() as conn:
+        return services.nightly_lesson(conn, chat_id)
+
+
+def _turn_off(chat_id: int) -> None:
+    with session() as conn:
+        repo.set_lesson_time(conn, chat_id, None)
+
+
+async def _send_nightly(app: Application, chat_id: int) -> None:
+    try:
+        text = await asyncio.to_thread(_nightly_text, chat_id)
+        if text:
+            for part in services.split_message(text):
+                await app.bot.send_message(chat_id, part)
+            log.info("nightly lesson sent to %s", chat_id)
+    except Forbidden:
+        log.info("chat %s blocked the bot; turning nightly lessons off", chat_id)
+        await asyncio.to_thread(_turn_off, chat_id)
+    except QuotaExceeded:
+        log.warning("daily total reached; nightly lesson for %s skipped", chat_id)
+    except Exception:
+        log.exception("nightly lesson for %s failed", chat_id)
+
+
+# ---- wiring ----
+
+def prepare_database() -> None:
+    """Make sure tables and the 28-day plan exist before the first message."""
     with session() as conn:
         init_db(conn)
         seed_curriculum(conn)
 
-    app = Application.builder().token(require("TELEGRAM_BOT_TOKEN")).post_init(post_init).build()
+
+def build_application(**builder_options) -> Application:
+    """The bot with every handler attached (not started yet)."""
+    builder = Application.builder().token(require("TELEGRAM_BOT_TOKEN"))
+    # Handle many people at once: one slow AI reply must not hold up everyone else.
+    builder = builder.concurrent_updates(True)
+    for name, value in builder_options.items():
+        builder = getattr(builder, name)(value)
+    app = builder.build()
 
     handlers = {
         "start": start, "help": help_cmd, "today": today, "lesson": lesson, "hint": hint,
         "problem": problem, "quiz": quiz, "done": done, "progress": progress, "weak": weak,
+        "dashboard": dashboard, "newlink": newlink, "settime": settime, "privacy": privacy,
+        "reset": reset,
     }
     for name, handler in handlers.items():
         app.add_handler(CommandHandler(name, handler))
     # TEXT & ~COMMAND = plain text, but not things starting with "/".
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, talk))
+    return app
 
+
+async def set_commands(app: Application) -> None:
+    """Show the commands in Telegram's menu button."""
+    await app.bot.set_my_commands([BotCommand(name, desc) for name, desc in COMMANDS])
+
+
+async def _post_init(app: Application) -> None:
+    await set_commands(app)
+    app.create_task(nightly_loop(app))
+
+
+def main() -> None:
+    """Bot only, polling (handy for local testing without the web server)."""
+    prepare_database()
+    app = build_application(post_init=_post_init)
     log.info("Bot is running. Press Ctrl+C to stop.")
     app.run_polling()
 

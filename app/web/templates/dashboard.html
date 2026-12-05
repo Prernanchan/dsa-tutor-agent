@@ -1,0 +1,153 @@
+{% extends "base.html" %}
+{% block title %}{{ d.name }}'s progress · DSA Tutor{% endblock %}
+{% block head %}<meta name="robots" content="noindex, nofollow">{% endblock %}
+{% block content %}
+<header class="dash-head">
+  <div>
+    <p class="prompt">$ progress --me</p>
+    <h1>Hi {{ d.name }} 👋</h1>
+    <p class="muted">Day {{ d.day }} of {{ d.total_days }} · today: <b class="ink">{{ d.today.topic }}</b></p>
+  </div>
+  <a class="button" href="https://t.me/{{ bot }}">Open the bot →</a>
+</header>
+
+<section class="kpis">
+  <div class="card tile hero-tile">
+    <p class="label">Days completed</p>
+    <p class="hero-num">{{ d.days_done }}<span class="of">/ {{ d.total_days }}</span></p>
+    <div class="meter" role="meter" aria-valuemin="0" aria-valuemax="{{ d.total_days }}" aria-valuenow="{{ d.days_done }}"
+         aria-label="{{ d.days_done }} of {{ d.total_days }} days completed">
+      <span style="width: {{ (100 * d.days_done / d.total_days) | round(1) }}%"></span>
+    </div>
+  </div>
+  <div class="card tile">
+    <p class="label">Solve rate</p>
+    <p class="value">{{ d.solve_rate ~ "%" if d.solve_rate is not none else "–" }}</p>
+    <p class="muted small">{{ d.solved }} of {{ d.attempts }} attempts solved</p>
+  </div>
+  <div class="card tile">
+    <p class="label">Attempts</p>
+    <p class="value">{{ d.attempts }}</p>
+    <p class="muted small">{{ d.partial }} partial · {{ d.failed }} not yet</p>
+  </div>
+  <div class="card tile">
+    <p class="label">Hints used</p>
+    <p class="value">{{ d.hints }}</p>
+    <p class="muted small">{{ "%.1f" | format(d.hints / d.attempts) ~ " per attempt" if d.attempts else "none yet" }}</p>
+  </div>
+  <div class="card tile">
+    <p class="label">Nightly lesson</p>
+    <p class="value">{{ d.lesson_time or "Off" }}</p>
+    <p class="muted small">{{ d.timezone if d.lesson_time else "/settime 21:00 to turn on" }}</p>
+  </div>
+</section>
+
+<section class="grid-2">
+  <div class="card">
+    <h2>Today</h2>
+    <p class="today-topic">Day {{ d.today.day }}: {{ d.today.topic }} <span class="tag {{ d.today.difficulty }}">{{ d.today.difficulty }}</span></p>
+    <p class="muted">{{ d.today.focus }}</p>
+    <p class="small">In the bot: <code>/lesson</code> to read it · <code>hint</code> when stuck · paste code for a review · <code>/done</code> to move on.</p>
+  </div>
+  <div class="card">
+    <h2>Topics to revisit</h2>
+    {% if d.weak %}
+      <ul class="weak-list">{% for t in d.weak %}<li><span class="weak-badge">⚠ weak</span> {{ t }}</li>{% endfor %}</ul>
+      <p class="muted small">These come back in your lessons. <code>/quiz</code> on them helps too.</p>
+    {% else %}
+      <p class="muted">Nothing flagged yet. 💪 Topics show up here when the solve rate drops under 60% or you need 2+ hints on average.</p>
+    {% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Results by topic</h2>
+  {% if d.scores %}
+    <div class="legend" aria-hidden="true">
+      <span><i class="sw solved"></i>✅ Solved</span>
+      <span><i class="sw partial"></i>🟡 Partial</span>
+      <span><i class="sw failed"></i>❌ Not yet</span>
+    </div>
+    <div class="bars" role="list">
+      {% for r in d.scores %}
+      <div class="bar-row" role="listitem">
+        <span class="bar-name">{{ r.topic }}{% if r.weak %} <span class="weak-badge">⚠ weak</span>{% endif %}</span>
+        <span class="bar-track">
+          <span class="bar" style="width: {{ r.width | round(1) }}%">
+            {% for key, label in [("solved", "Solved"), ("partial", "Partial"), ("failed", "Not yet")] %}
+              {% if r[key] %}
+              <span class="seg {{ key }}" style="flex-grow: {{ r[key] }}" tabindex="0"
+                    data-tip="{{ r.topic }} · {{ label }}: {{ r[key] }} of {{ r.attempts }}"
+                    aria-label="{{ r.topic }}, {{ label }}: {{ r[key] }} of {{ r.attempts }}"></span>
+              {% endif %}
+            {% endfor %}
+          </span>
+        </span>
+        <span class="bar-total">{{ r.attempts }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <details class="table-view">
+      <summary>Show as a table</summary>
+      <table>
+        <thead><tr><th>Day</th><th>Topic</th><th class="num">Solved</th><th class="num">Partial</th><th class="num">Not yet</th><th class="num">Avg hints</th></tr></thead>
+        <tbody>
+          {% for r in d.scores %}
+          <tr><td class="num">{{ r.day }}</td><td>{{ r.topic }}</td><td class="num">{{ r.solved }}</td><td class="num">{{ r.partial }}</td><td class="num">{{ r.failed }}</td><td class="num">{{ "%.1f" | format(r.avg_hints) }}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+  {% else %}
+    <p class="muted">No attempts yet. Paste a solution in the bot, or try <code>/quiz</code>, and your results appear here.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Your {{ d.total_days }}-day plan</h2>
+  <div class="legend">
+    <span><i class="sw st-done"></i>Done</span>
+    <span><i class="sw st-current"></i>Today</span>
+    <span><i class="sw st-upcoming"></i>Coming up</span>
+    <span><span class="weak-badge">⚠ weak</span>To revisit</span>
+  </div>
+  <ol class="plan-grid">
+    {% for p in d.plan %}
+    <li class="cell {{ p.state }}" title="Day {{ p.day }}: {{ p.focus }}">
+      <span class="cell-day">{{ "✓ " if p.state == "done" }}Day {{ p.day }}{{ " · today" if p.state == "current" }}</span>
+      <span class="cell-topic">{{ p.topic }}</span>
+      {% if p.weak %}<span class="weak-badge">⚠ weak</span>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="card">
+  <h2>Recent attempts</h2>
+  {% if d.recent %}
+  <div class="table-scroll">
+  <table>
+    <thead><tr><th>When (UTC)</th><th>Day</th><th>Topic</th><th>Problem</th><th>Result</th><th class="num">Hints</th></tr></thead>
+    <tbody>
+      {% for a in d.recent %}
+      <tr>
+        <td class="nowrap">{{ (a.created_at | string)[:16] }}</td>
+        <td class="num">{{ a.day }}</td>
+        <td>{{ a.topic }}</td>
+        <td>{{ a.problem }}</td>
+        <td class="nowrap">{{ {"solved": "✅ Solved", "partial": "🟡 Partial", "failed": "❌ Not yet"}[a.status] }}</td>
+        <td class="num">{{ a.hints_used }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+    <p class="muted">Nothing yet. Your first solved problem will show up here. 🚀</p>
+  {% endif %}
+</section>
+
+<p class="muted small center">🔒 This page is private to you. Anyone with the link can see it; send <code>/newlink</code> in the bot to replace it.</p>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+{% endblock %}
+{% block scripts %}<script src="/static/tooltip.js" defer></script>{% endblock %}

@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="hero">
+  <p class="prompt">$ dsa-tutor --start</p>
+  <h1>A DSA tutor that lives in your Telegram</h1>
+  <p class="lead">
+    A short lesson every day, hints that nudge instead of spoil, honest reviews of your code,
+    quick quizzes, and a private dashboard of your progress. Free, and no sign-up beyond Telegram.
+  </p>
+  <div class="actions">
+    <a class="button" href="https://t.me/{{ bot }}">Start on Telegram →</a>
+    <a class="button ghost" href="#how">How it works</a>
+  </div>
+  {% if learners %}<p class="muted small">{{ learners }} learner{{ "s" if learners != 1 }} so far</p>{% endif %}
+</section>
+
+<section class="features">
+  <div class="card feature"><span class="icon">📚</span><h3>A lesson a day</h3><p>Idea, ASCII diagram, Python template and 3 practice problems, written for your phone.</p></div>
+  <div class="card feature"><span class="icon">💡</span><h3>Hints, not answers</h3><p>Stuck? Ask for a hint. Each one is a little more direct, and none gives the solution away.</p></div>
+  <div class="card feature"><span class="icon">🧪</span><h3>Code review</h3><p>Paste your solution: get a verdict, the complexity, and one concrete way to improve.</p></div>
+  <div class="card feature"><span class="icon">🧠</span><h3>Quizzes</h3><p>One quick question on today's topic, graded with an explanation.</p></div>
+  <div class="card feature"><span class="icon">🎯</span><h3>Weak-topic tracking</h3><p>It notices what you struggle with and weaves it back into later lessons.</p></div>
+  <div class="card feature"><span class="icon">📊</span><h3>Your dashboard</h3><p>Send /dashboard for a private page with your progress, results by topic and plan.</p></div>
+</section>
+
+<section id="how" class="card">
+  <h2>How it works</h2>
+  <ol class="steps">
+    <li><b>Open the bot</b> and press Start: <a href="https://t.me/{{ bot }}">@{{ bot }}</a></li>
+    <li>Send <code>/lesson</code> for today's topic, then work on a problem.</li>
+    <li>Send <code>hint</code> when stuck, or paste your code for a review.</li>
+    <li>Send <code>/done</code> to move on, or <code>/settime 21:00</code> to get a lesson every evening.</li>
+  </ol>
+  <p class="muted small">Everyone gets {{ daily_limit }} tutor replies a day. /privacy in the bot explains what's stored, and /reset deletes it.</p>
+</section>
+
+<section class="card">
+  <h2>The {{ total_days }}-day plan</h2>
+  <p class="muted">Graphs first, then core DSA.</p>
+  <ol class="plan-list">
+    {% for day, topic, focus, difficulty in plan %}
+    <li><span class="daynum">{{ day }}</span><span>{{ topic }}</span><span class="tag {{ difficulty }}">{{ difficulty }}</span></li>
+    {% endfor %}
+  </ol>
+</section>
+{% endblock %}

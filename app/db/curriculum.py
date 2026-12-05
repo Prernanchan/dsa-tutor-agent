@@ -3,7 +3,7 @@
 Edit this list to change the plan, then re-run:  python -m app.db.setup
 """
 
-import sqlite3
+from app.db.database import Conn
 
 # (day, topic, focus, difficulty)
 CURRICULUM: list[tuple[int, str, str, str]] = [
@@ -42,7 +42,7 @@ CURRICULUM: list[tuple[int, str, str, str]] = [
 TOTAL_DAYS = len(CURRICULUM)
 
 
-def seed_curriculum(conn: sqlite3.Connection) -> int:
+def seed_curriculum(conn: Conn) -> int:
     """Insert or update all days. Safe to run again after editing the list."""
     conn.executemany(
         """
