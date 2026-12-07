@@ -17,6 +17,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white)
 ![Render](https://img.shields.io/badge/Render-000000?style=flat-square&logo=render&logoColor=white)
 [![Tests](https://github.com/Prernanchan/dsa-tutor-agent/actions/workflows/tests.yml/badge.svg)](https://github.com/Prernanchan/dsa-tutor-agent/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-1f6feb?style=flat-square)](LICENSE)
 
 </div>
 
@@ -357,6 +358,10 @@ else to configure.
 The bot stores each learner's Telegram first name and chat ID, their progress, attempts and
 lessons, and their last few messages. Messages are sent to Groq to generate replies. `/privacy`
 explains this inside the bot, and `/reset yes` deletes all of it.
+
+## 📄 License
+
+[MIT](LICENSE): use it, fork it, learn from it. A link back is appreciated.
 
 <div align="center">
 
