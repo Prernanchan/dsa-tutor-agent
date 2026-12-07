@@ -205,34 +205,48 @@ erDiagram
     progress ||--o{ messages : "recent chat"
     progress ||--o{ usage : "AI calls per day"
 
-    curriculum { int day PK
-                 text topic
-                 text focus
-                 text difficulty }
-    progress   { bigint chat_id PK
-                 int current_day
-                 text lesson_time
-                 text timezone
-                 text last_auto_date
-                 text dashboard_token }
-    attempts   { int id PK
-                 int day
-                 text problem
-                 text status
-                 int hints_used }
-    lessons    { int id PK
-                 int day
-                 text content }
-    sessions   { bigint chat_id PK
-                 int active_problem
-                 int hints_used
-                 text quiz_question }
-    messages   { int id PK
-                 text role
-                 text content }
-    usage      { bigint chat_id PK
-                 text day PK
-                 int calls }
+    curriculum {
+        int day PK
+        text topic
+        text focus
+        text difficulty
+    }
+    progress {
+        bigint chat_id PK
+        int current_day
+        text lesson_time
+        text timezone
+        text last_auto_date
+        text dashboard_token
+    }
+    attempts {
+        int id PK
+        int day
+        text problem
+        text status
+        int hints_used
+    }
+    lessons {
+        int id PK
+        int day
+        text content
+    }
+    sessions {
+        bigint chat_id PK
+        int active_problem
+        int hints_used
+        text quiz_question
+    }
+    messages {
+        int id PK
+        text role
+        text content
+    }
+    usage {
+        bigint chat_id PK
+        text day PK
+        int calls
+    }
 ```
 
 **One SQL codebase, two databases.** The same queries run on **SQLite** (local development and
